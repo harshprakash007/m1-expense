@@ -1,7 +1,5 @@
 const USAGE = "Usage: node expense.js <add|list|summary> ...";
 
-// Up to 7 rupee digits, then optionally a dot and 1-2 paise digits.
-// Anchored with ^ and $, so the whole string must match.
 const AMOUNT_PATTERN = /^(\d{1,7})(?:\.(\d{1,2}))?$/;
 
 const [command, ...rest] = process.argv.slice(2);
@@ -45,8 +43,6 @@ function addExpense(args) {
   console.log(line);
 }
 
-// Turns untrusted text into integer paise, or an error message.
-// Money never goes through a float: "12.5" becomes 1250 exactly.
 function parseAmount(text) {
   const match = AMOUNT_PATTERN.exec(text ?? "");
   if (!match) {
