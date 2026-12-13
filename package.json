@@ -1,0 +1,7 @@
+{
+  "name": "m1-expense",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Expense tracker CLI"
+}
