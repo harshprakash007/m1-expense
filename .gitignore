@@ -1,0 +1,3 @@
+expenses.json
+*.tmp
+node_modules/
