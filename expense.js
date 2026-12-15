@@ -1,7 +1,9 @@
 import { parseAmount, formatRupees } from "./money.js";
 import { loadExpenses, saveExpenses, newId } from "./storage.js";
+import { parseMonth, monthKey } from "./dates.js";
 
-const USAGE = "Usage: node expense.js <add|list|summary> ...";
+const USAGE =
+  "Usage: node expense.js <add <amount> <category> [note] | list | summary [--month YYYY-MM]>";
 
 const [command, ...rest] = process.argv.slice(2);
 
@@ -20,7 +22,7 @@ async function runCommand(name, args) {
       await listExpenses();
       break;
     case "summary":
-      await showSummary();
+      await showSummary(args);
       break;
     default:
       if (name !== undefined) {
@@ -80,11 +82,25 @@ async function listExpenses() {
   }
 }
 
-async function showSummary() {
-  const expenses = await loadExpenses();
-  if (expenses.length === 0) {
-    console.log("No expenses yet.");
+async function showSummary(args) {
+  const options = parseSummaryOptions(args);
+  if (options.error) {
+    fail(options.error);
     return;
+  }
+
+  const allExpenses = await loadExpenses();
+  const expenses = options.month
+    ? allExpenses.filter((expense) => isInMonth(expense, options.month))
+    : allExpenses;
+
+  if (expenses.length === 0) {
+    console.log(options.month ? `No expenses in ${options.month}.` : "No expenses yet.");
+    return;
+  }
+
+  if (options.month) {
+    console.log(`Summary for ${options.month}`);
   }
 
   const totals = totalsByCategory(expenses);
@@ -96,6 +112,23 @@ async function showSummary() {
     );
   }
   console.log(`${"Total".padEnd(12)} ${formatRupees(grandTotal).padStart(12)}`);
+}
+
+function parseSummaryOptions(args) {
+  if (args.length === 0) {
+    return { month: null };
+  }
+
+  const [flag, value] = args;
+  if (flag !== "--month" || args.length > 2) {
+    return { error: "use: summary [--month YYYY-MM]" };
+  }
+  return parseMonth(value);
+}
+
+function isInMonth(expense, month) {
+  const key = monthKey(expense.createdAt);
+  return key === month;
 }
 
 function totalsByCategory(expenses) {
