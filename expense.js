@@ -1,28 +1,46 @@
 import { parseAmount, formatRupees } from "./money.js";
-import { loadExpenses, saveExpenses, newId } from "./storage.js";
+import { loadExpenses, saveExpenses, removeTempFile, newId } from "./storage.js";
 import { parseMonth, monthKey } from "./dates.js";
+import { loadConfig } from "./config.js";
+import { installSignalHandlers, installCrashHandlers, runCritical } from "./lifecycle.js";
 
-const USAGE =
-  "Usage: node expense.js <add <amount> <category> [note] | list | summary [--month YYYY-MM]>";
+const USAGE = [
+  "Usage: node expense.js <add <amount> <category> [note] | list | summary [--month YYYY-MM]>",
+  "Environment: EXPENSES_FILE=<path to the data file>  EXPENSES_DEBUG=1 (show stack traces)",
+].join("\n");
 
 const [command, ...rest] = process.argv.slice(2);
 
-try {
-  await runCommand(command, rest);
-} catch (err) {
-  fail(err.message);
+const config = loadConfig(process.env);
+if (config.error) {
+  fail(config.error);
+} else {
+  const cleanup = () => removeTempFile(config.dataFile);
+  installCrashHandlers({ debug: config.debug, onCrash: cleanup });
+  installSignalHandlers({ onForceStop: cleanup });
+
+  try {
+    await runCommand(command, rest, config.dataFile);
+  } catch (err) {
+    if (config.debug) {
+      console.error(err.stack);
+      process.exitCode = 1;
+    } else {
+      fail(err.message);
+    }
+  }
 }
 
-async function runCommand(name, args) {
+async function runCommand(name, args, dataFile) {
   switch (name) {
     case "add":
-      await addExpense(args);
+      await addExpense(args, dataFile);
       break;
     case "list":
-      await listExpenses();
+      await listExpenses(dataFile);
       break;
     case "summary":
-      await showSummary(args);
+      await showSummary(args, dataFile);
       break;
     default:
       if (name !== undefined) {
@@ -33,7 +51,7 @@ async function runCommand(name, args) {
   }
 }
 
-async function addExpense(args) {
+async function addExpense(args, dataFile) {
   const [amountText, category, note] = args;
 
   const amount = parseAmount(amountText);
@@ -55,9 +73,9 @@ async function addExpense(args) {
     createdAt: new Date().toISOString(),
   };
 
-  const expenses = await loadExpenses();
+  const expenses = await loadExpenses(dataFile);
   expenses.push(expense);
-  await saveExpenses(expenses);
+  await runCritical(() => saveExpenses(dataFile, expenses));
 
   let line = `Added ${expense.id}: ${formatRupees(expense.paise)} ${expense.category}`;
   if (expense.note) {
@@ -66,8 +84,8 @@ async function addExpense(args) {
   console.log(line);
 }
 
-async function listExpenses() {
-  const expenses = await loadExpenses();
+async function listExpenses(dataFile) {
+  const expenses = await loadExpenses(dataFile);
   if (expenses.length === 0) {
     console.log("No expenses yet.");
     return;
@@ -82,14 +100,14 @@ async function listExpenses() {
   }
 }
 
-async function showSummary(args) {
+async function showSummary(args, dataFile) {
   const options = parseSummaryOptions(args);
   if (options.error) {
     fail(options.error);
     return;
   }
 
-  const allExpenses = await loadExpenses();
+  const allExpenses = await loadExpenses(dataFile);
   const expenses = options.month
     ? allExpenses.filter((expense) => isInMonth(expense, options.month))
     : allExpenses;
